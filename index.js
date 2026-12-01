@@ -42,6 +42,32 @@ app.get("/users" , async(req, res) => {
 
 // job related api 
 app.get('/jobs', async(req, res) => {
+    const query = {};
+    console.log('query', req.query);
+ 
+    if(req.query) {
+        if(req.query.jobType) {
+            query.jobType = req.query.jobType;
+        }
+        if(req.query.remoteAllowed) {
+            query.remoteAllowed = req.query.remoteAllowed === 'true';
+        }
+    }
+
+    if(req.query.category) {
+        query.category = req.query.category;
+    }
+
+    // Search by title, description, and requirements
+  if (req.query.search) {
+    query.$or = [
+      { title: { $regex: req.query.search, $options: 'i' } },
+      { companyName: { $regex: req.query.search, $options: 'i' } },
+      { responsibilities: { $regex: req.query.search, $options: 'i' } },
+      { qualifications: { $regex: req.query.search, $options: 'i' } },
+    ];
+  }
+
     const cursor = jobs.find({});
     const result = await cursor.toArray();
     res.send(result)
