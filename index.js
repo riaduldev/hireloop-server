@@ -1,19 +1,16 @@
-import express from 'express'
-import cors from 'cors'
-import { MongoClient } from 'mongodb';
-import 'dotenv/config'
+import express from "express";
+import cors from "cors";
+import { MongoClient } from "mongodb";
+import "dotenv/config";
 import { ObjectId } from "mongodb";
 
+const app = express();
+const port = process.env.PORT || 5000;
 
-const app = express()
-const port = process.env.PORT || 5000
-
-app.use(cors())
-app.use(express.json())
-
+app.use(cors());
+app.use(express.json());
 
 const client = new MongoClient(process.env.MONGO_DB_URI);
-
 
 export async function connectToMongoDB() {
   try {
@@ -27,57 +24,73 @@ export async function connectToMongoDB() {
 
 const connectedClient = await connectToMongoDB();
 const database = connectedClient.db("hireloopdb");
-const users = database.collection('user')
-const jobs = database.collection("jobs")
+const users = database.collection("user");
+const jobs = database.collection("jobs");
+const applications = database.collection("applications");
 
-app.get('/', (req, res) => {
-  res.send('Hello World!')
-})
 
-app.get("/users" , async(req, res) => {
-    const cursor = users.find({});
-    const result = await cursor.toArray();
-    res.send(result)
-})
+app.get("/", (req, res) => {
+  res.send("Hello World!");
+});
 
-// job related api 
-app.get('/jobs', async(req, res) => {
-    const query = {};
-    console.log('query', req.query);
- 
-    if(req.query) {
-        if(req.query.jobType) {
-            query.jobType = req.query.jobType;
-        }
-        if(req.query.remoteAllowed) {
-            query.remoteAllowed = req.query.remoteAllowed === 'true';
-        }
-    }
+app.get("/users", async (req, res) => {
+  const cursor = users.find({});
+  const result = await cursor.toArray();
+  res.send(result);
+});
 
-    if(req.query.category) {
-        query.category = req.query.category;
-    }
+// job related api
 
-    // Search by title, description, and requirements
+app.get("/jobs", async (req, res) => {
+  const query = {};
+
+  if (req.query.jobType) {
+    const jobTypes = req.query.jobType.split(",");
+
+    query.jobType = { $in: jobTypes };
+  }
+
+  if (req.query.remoteAllowed) {
+    query.remoteAllowed = req.query.remoteAllowed === "true";
+  }
+
+  if (req.query.category) {
+    query.category = req.query.category;
+  }
+
+  // Search by title, company name, and description
   if (req.query.search) {
     query.$or = [
-      { title: { $regex: req.query.search, $options: 'i' } },
-      { companyName: { $regex: req.query.search, $options: 'i' } },
-      { responsibilities: { $regex: req.query.search, $options: 'i' } },
-      { qualifications: { $regex: req.query.search, $options: 'i' } },
+      { title: { $regex: req.query.search, $options: "i" } },
+      { companyName: { $regex: req.query.search, $options: "i" } },
+      { responsibilities: { $regex: req.query.search, $options: "i" } },
+      { qualifications: { $regex: req.query.search, $options: "i" } },
     ];
   }
 
-    const cursor = jobs.find({});
-    const result = await cursor.toArray();
-    res.send(result)
-})
+  // Get jobs using filter query
+  const cursor = jobs.find(query);
 
-app.post('/jobs', async(req, res) => {
- const job = req.body;
- const result = await jobs.insertOne(job);
- res.send(result)
-})
+  const result = await cursor.toArray();
+
+  res.send(result);
+});
+
+app.get("/jobs/:id", async (req, res) => {
+  const id = req.params.id;
+  const query = {
+    _id: new ObjectId(id)
+  };
+  const result = await jobs.findOne(query);
+  res.send(result);
+
+});
+
+app.post("/jobs", async (req, res) => {
+  const job = req.body;
+  const result = await jobs.insertOne(job);
+  res.send(result);
+});
 
 app.delete("/jobs/:id", async (req, res) => {
   try {
@@ -107,10 +120,7 @@ app.delete("/jobs/:id", async (req, res) => {
     console.error("Delete job error:", error);
 
     res.status(500).send({
-      message:
-        error instanceof Error
-          ? error.message
-          : "Something went wrong",
+      message: error instanceof Error ? error.message : "Something went wrong",
     });
   }
 });
@@ -142,7 +152,6 @@ app.get("/jobs/:id", async (req, res) => {
     });
   }
 });
-
 
 // Update job
 app.patch("/jobs/:id", async (req, res) => {
@@ -202,7 +211,7 @@ app.patch("/jobs/:id", async (req, res) => {
           ...updatedData,
           updatedAt: new Date(),
         },
-      }
+      },
     );
 
     res.send({
@@ -218,8 +227,20 @@ app.patch("/jobs/:id", async (req, res) => {
       message: "Failed to update job",
     });
   }
+})
+
+// Applications related APIs
+
+app.post("/applications", async (req, res) => {
+  const application = req.body;
+  const result = await applications.insertOne(application);
+  res.send(result);
 });
 
+
+
+
+
 app.listen(port, () => {
-  console.log(`Example app listening on port ${port}`)
-})
+  console.log(`Example app listening on port ${port}`);
+});
