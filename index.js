@@ -229,12 +229,69 @@ app.patch("/jobs/:id", async (req, res) => {
   }
 })
 
+
 // Applications related APIs
 
+app.get("/applications", async (req, res) => {
+  try {
+    const query = {};
+
+    if (req.query.applicantId) {
+      query.applicantId = req.query.applicantId;
+    }
+
+    if (req.query.jobId) {
+      query.jobId = req.query.jobId;
+    }
+
+    const result = await applications.find(query).toArray();
+    res.send(result);
+  } catch (error) {
+    console.error("Get applications error:", error);
+    res.status(500).send({ message: "Failed to fetch applications" });
+  }
+});
+
+app.get("/applications/count", async (req, res) => {
+  try {
+    const { applicantId, jobId } = req.query;
+    const filter = {};
+
+    if (applicantId) filter.applicantId = applicantId;
+    if (jobId) filter.jobId = jobId;
+
+    const count = await applications.countDocuments(filter);
+    res.send({ count });
+  } catch (error) {
+    console.error("Count applications error:", error);
+    res.status(500).send({ message: "Failed to count applications" });
+  }
+});
+
 app.post("/applications", async (req, res) => {
-  const application = req.body;
-  const result = await applications.insertOne(application);
-  res.send(result);
+  try {
+    const application = req.body;
+
+    // একই ইউজার যেন একই জবে ২য় বার আবেদন করতে না পারে
+    if (application.applicantId && application.jobId) {
+      const existing = await applications.findOne({
+        applicantId: application.applicantId,
+        jobId: application.jobId,
+      });
+
+      if (existing) {
+        return res.status(409).send({
+          message: "You have already applied for this job.",
+        });
+      }
+    }
+
+    const result = await applications.insertOne(application);
+    res.send(result);
+  } catch (error) {
+    console.error("Post application error:", error);
+    res.status(500).send({ message: "Failed to submit application" });
+  }
 });
 
 
