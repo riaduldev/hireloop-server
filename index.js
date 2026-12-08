@@ -3,6 +3,9 @@ import cors from "cors";
 import { MongoClient } from "mongodb";
 import "dotenv/config";
 import { ObjectId } from "mongodb";
+import Stripe from "stripe";
+
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -27,17 +30,35 @@ const database = connectedClient.db("hireloopdb");
 const users = database.collection("user");
 const jobs = database.collection("jobs");
 const applications = database.collection("applications");
-
+const payments = database.collection("payments");
 
 app.get("/", (req, res) => {
   res.send("Hello World!");
 });
+
+// users related apis
 
 app.get("/users", async (req, res) => {
   const cursor = users.find({});
   const result = await cursor.toArray();
   res.send(result);
 });
+
+app.get("/users/:id/premium", async (req, res) => {
+  const id = req.params.id;
+
+  if (!ObjectId.isValid(id)) {
+    return res.status(400).send({ message: "Invalid user id" });
+  }
+
+  const query = { _id: new ObjectId(id) };
+  const result = await users.findOne(query, { projection: { premium: 1 } });
+
+  // Always respond with JSON so clients can safely parse the body
+  res.send(result ?? {});
+});
+
+
 
 // job related api
 
@@ -56,6 +77,10 @@ app.get("/jobs", async (req, res) => {
 
   if (req.query.category) {
     query.category = req.query.category;
+  }
+
+  if (req.query.userId) {
+    query.userId = req.query.userId;
   }
 
   // Search by title, company name, and description
@@ -79,11 +104,10 @@ app.get("/jobs", async (req, res) => {
 app.get("/jobs/:id", async (req, res) => {
   const id = req.params.id;
   const query = {
-    _id: new ObjectId(id)
+    _id: new ObjectId(id),
   };
   const result = await jobs.findOne(query);
   res.send(result);
-
 });
 
 app.post("/jobs", async (req, res) => {
@@ -227,8 +251,7 @@ app.patch("/jobs/:id", async (req, res) => {
       message: "Failed to update job",
     });
   }
-})
-
+});
 
 // Applications related APIs
 
@@ -272,7 +295,6 @@ app.post("/applications", async (req, res) => {
   try {
     const application = req.body;
 
-    // একই ইউজার যেন একই জবে ২য় বার আবেদন করতে না পারে
     if (application.applicantId && application.jobId) {
       const existing = await applications.findOne({
         applicantId: application.applicantId,
@@ -294,8 +316,100 @@ app.post("/applications", async (req, res) => {
   }
 });
 
+// Payments related APIs
 
+app.post("/payments/checkout-verify", async (req, res) => {
+  try {
+    const { sessionId } = req.body;
 
+    // 1. Check session ID
+    if (!sessionId) {
+      return res.status(400).send({
+        success: false,
+        message: "Session ID is required",
+      });
+    }
+
+    // 2. Retrieve Stripe session
+    const { status, customer_email, metadata, payment_intent, payment_status } =
+      await stripe.checkout.sessions.retrieve(sessionId);
+
+    // 3. Verify payment status
+    if (status !== "complete" || payment_status !== "paid") {
+      return res.status(400).send({
+        success: false,
+        message: "Payment verification failed",
+      });
+    }
+
+    // 4. Verify user ID
+    if (!metadata?.userId || !ObjectId.isValid(metadata.userId)) {
+      return res.status(400).send({
+        success: false,
+        message: "Invalid user information",
+      });
+    }
+
+    const userId = new ObjectId(metadata.userId);
+
+    // 5. Check if payment already exists
+    const existingPayment = await payments.findOne({ sessionId });
+
+    if (existingPayment) {
+      return res.send({
+        success: true,
+        message: "Payment already verified",
+      });
+    }
+
+    // 6. Check user exists
+    const user = await users.findOne({ _id: userId });
+
+    if (!user) {
+      return res.status(404).send({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    // 7. Create payment document
+    const paymentData = {
+      sessionId,
+      status,
+      customer_email,
+      payment_status,
+      payment_date: new Date(),
+      userId: metadata.userId,
+      payment_intent,
+    };
+
+    const result = await payments.insertOne(paymentData);
+
+    // 8. Update user as premium
+    const updateResult = await users.updateOne(
+      { _id: userId },
+      {
+        $set: {
+          premium: true,
+        },
+      },
+    );
+
+    return res.send({
+      success: true,
+      message: "Payment verified successfully",
+      result,
+      updateResult,
+    });
+  } catch (error) {
+    console.error("Payment verification error:", error);
+
+    return res.status(500).send({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+});
 
 
 app.listen(port, () => {
