@@ -66,7 +66,7 @@ app.get("/jobs", async (req, res) => {
   const query = {};
 
   if (req.query.jobType) {
-    const jobTypes = req.query.jobType.split(",");
+    const jobTypes = req.query.jobType;
 
     query.jobType = { $in: jobTypes };
   }
@@ -77,6 +77,9 @@ app.get("/jobs", async (req, res) => {
 
   if (req.query.category) {
     query.category = req.query.category;
+  }
+  if(req.query.recruiterId) {
+    query.recruiterId = req.query.recruiterId
   }
 
   if (req.query.userId) {
