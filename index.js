@@ -44,6 +44,28 @@ app.get("/users", async (req, res) => {
   res.send(result);
 });
 
+// Public profile info only — never expose passwords or sensitive fields
+app.get("/users/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).send({ message: "Invalid user id" });
+    }
+
+    const result = await users.findOne(
+      { _id: new ObjectId(id) },
+      { projection: { name: 1, email: 1 } }
+    );
+
+    // Always respond with JSON so clients can safely parse the body
+    res.send(result ?? {});
+  } catch (error) {
+    console.error("Get user by id error:", error);
+    res.status(500).send({ message: "Failed to fetch user" });
+  }
+});
+
 app.get("/users/:id/premium", async (req, res) => {
   const id = req.params.id;
 
@@ -106,6 +128,11 @@ app.get("/jobs", async (req, res) => {
 
 app.get("/jobs/:id", async (req, res) => {
   const id = req.params.id;
+
+  if (!ObjectId.isValid(id)) {
+    return res.status(400).send({ message: "Invalid job ID" });
+  }
+
   const query = {
     _id: new ObjectId(id),
   };
