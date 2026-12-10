@@ -346,6 +346,48 @@ app.post("/applications", async (req, res) => {
   }
 });
 
+const ALLOWED_APPLICATION_STATUSES = [
+  "Applied",
+  "Review",
+  "Interview",
+  "Shortlisted",
+  "Rejected",
+  "Offered",
+];
+
+app.patch("/applications/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body ?? {};
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).send({ message: "Invalid application id" });
+    }
+
+    if (!ALLOWED_APPLICATION_STATUSES.includes(status)) {
+      return res.status(400).send({ message: "Invalid application status" });
+    }
+
+    const result = await applications.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: { status, updatedAt: new Date() } }
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).send({ message: "Application not found" });
+    }
+
+    res.send({
+      success: true,
+      status,
+      modifiedCount: result.modifiedCount,
+    });
+  } catch (error) {
+    console.error("Update application status error:", error);
+    res.status(500).send({ message: "Failed to update application status" });
+  }
+});
+
 // Payments related APIs
 
 app.post("/payments/checkout-verify", async (req, res) => {
