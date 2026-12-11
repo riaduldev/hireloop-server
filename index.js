@@ -44,6 +44,21 @@ app.get("/users", async (req, res) => {
   res.send(result);
 });
 
+
+app.patch("/users/:id", async (req, res) => {
+  const id = req.params.id
+  const query = {_id: new ObjectId(id)}
+  const updatedDoc = {
+    $set: {
+      name: req.body.name
+  }
+}
+const result = await users.updateOne(query, updatedDoc);
+res.send(result);
+
+
+})
+
 // Public profile info only — never expose passwords or sensitive fields
 app.get("/users/:id", async (req, res) => {
   try {
@@ -385,6 +400,73 @@ app.patch("/applications/:id", async (req, res) => {
   } catch (error) {
     console.error("Update application status error:", error);
     res.status(500).send({ message: "Failed to update application status" });
+  }
+});
+
+app.get("/payments", async (req, res) => {
+  try {
+    const result = await payments.find({}).sort({ payment_date: -1 }).toArray();
+    res.send(result);
+  } catch (error) {
+    console.error("Get payments error:", error);
+    res.status(500).send({ message: "Failed to fetch payments" });
+  }
+});
+
+app.get("/admin/stats", async (req, res) => {
+  try {
+    const [allUsers, allJobs, allApplications, allPayments] =
+      await Promise.all([
+        users.find({}).toArray(),
+        jobs.find({}).toArray(),
+        applications.find({}).toArray(),
+        payments.find({}).toArray(),
+      ]);
+
+    const byRole = (role) =>
+      allUsers.filter((user) => String(user.role ?? "") === role).length;
+
+    const newestFirst = (a, b) =>
+      String(b._id ?? "").localeCompare(String(a._id ?? ""));
+
+    res.send({
+      totalUsers: allUsers.length,
+      seekers: byRole("seeker"),
+      recruiters: byRole("recruiter"),
+      admins: byRole("admin"),
+      totalJobs: allJobs.length,
+      activeJobs: allJobs.filter((job) =>
+        !["expired", "closed"].includes(String(job.status ?? "").toLowerCase())
+      ).length,
+      totalApplications: allApplications.length,
+      totalPayments: allPayments.length,
+      successfulPayments: allPayments.filter(
+        (payment) => payment.payment_status === "paid"
+      ).length,
+      recentUsers: [...allUsers]
+        .sort(newestFirst)
+        .slice(0, 5)
+        .map((user) => ({
+          _id: String(user._id),
+          name: user.name ?? "",
+          email: user.email ?? "",
+          role: user.role ?? "",
+          createdAt: user.createdAt ?? null,
+        })),
+      recentJobs: [...allJobs]
+        .sort(newestFirst)
+        .slice(0, 5)
+        .map((job) => ({
+          _id: String(job._id),
+          title: job.title ?? "",
+          companyName: job.companyName ?? "",
+          status: job.status ?? "",
+          createdAt: job.createdAt ?? null,
+        })),
+    });
+  } catch (error) {
+    console.error("Get admin stats error:", error);
+    res.status(500).send({ message: "Failed to fetch admin stats" });
   }
 });
 
