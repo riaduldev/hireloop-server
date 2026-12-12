@@ -15,6 +15,11 @@ app.use(express.json());
 
 const client = new MongoClient(process.env.MONGO_DB_URI);
 
+const myLogger = (req, res, next) => {
+  console.log("now hitting api", req.url, req.query);
+  next();
+};
+
 export async function connectToMongoDB() {
   try {
     await client.connect();
@@ -31,32 +36,198 @@ const users = database.collection("user");
 const jobs = database.collection("jobs");
 const applications = database.collection("applications");
 const payments = database.collection("payments");
+const sessions = database.collection("session");
 
 app.get("/", (req, res) => {
   res.send("Hello World!");
 });
 
+
+const verifyToken = async (req, res, next) => {
+  try {
+    // 1. Get authorization header
+    const authHeader = req.headers.authorization;
+
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      return res.status(401).send({
+        message: "Unauthorized access",
+      });
+    }
+
+    // 2. Extract token
+    const token = authHeader.split(" ")[1];
+
+    if (!token) {
+      return res.status(401).send({
+        message: "Unauthorized access",
+      });
+    }
+
+    // 3. Find session
+    const session = await sessions.findOne({ token });
+
+    if (!session) {
+      return res.status(401).send({
+        message: "Invalid or expired session",
+      });
+    }
+
+    // 4. Validate user ID
+    if (!ObjectId.isValid(session.userId)) {
+      return res.status(401).send({
+        message: "Invalid session",
+      });
+    }
+
+    // 5. Find user
+    const user = await users.findOne({
+      _id: new ObjectId(session.userId),
+    });
+
+    if (!user) {
+      return res.status(401).send({
+        message: "User not found",
+      });
+    }
+
+    // 6. Attach user to request
+    req.user = user;
+
+    // 7. Continue to next middleware
+    next();
+
+  } catch (error) {
+    console.error("Authentication error:", error);
+
+    return res.status(500).send({
+      message: "Internal server error",
+    });
+  }
+};
+
+
+// must call this midlewere after verifyToken
+
+const verifySeeker = (req, res, next) => {
+  try {
+    // Check if user is authenticated
+    if (!req.user) {
+      return res.status(401).send({
+        message: "Unauthorized access",
+      });
+    }
+
+    // Check user role
+    if (req.user.role !== "seeker") {
+      return res.status(403).send({
+        message: "Forbidden access! Only job seekers are allowed.",
+      });
+    }
+
+    next();
+  } catch (error) {
+    console.error("Seeker authorization error:", error);
+
+    return res.status(500).send({
+      message: "Internal server error",
+    });
+  }
+};
+
+
+
+const verifyRecruiter = (req, res, next) => {
+  // Check authentication
+  if (!req.user) {
+    return res.status(401).send({
+      message: "Unauthorized access",
+    });
+  }
+
+  // Check recruiter role
+  if (req.user.role !== "recruiter") {
+    return res.status(403).send({
+      message: "Forbidden access! Only recruiters are allowed.",
+    });
+  }
+
+  next();
+};
+
+
+
+const verifyAdmin = (req, res, next) => {
+  // Check authentication
+  if (!req.user) {
+    return res.status(401).send({
+      message: "Unauthorized access",
+    });
+  }
+
+  // Check admin role
+  if (req.user.role !== "admin") {
+    return res.status(403).send({
+      message: "Forbidden access! Only admins are allowed.",
+    });
+  }
+
+  next();
+};
+
+
 // users related apis
 
-app.get("/users", async (req, res) => {
+app.get("/users",verifyToken, verifyAdmin, async (req, res) => {
   const cursor = users.find({});
   const result = await cursor.toArray();
   res.send(result);
 });
 
+app.patch("/users/:id",verifyToken, async (req, res) => {
+  const id = req.params.id;
 
-app.patch("/users/:id", async (req, res) => {
-  const id = req.params.id
-  const query = {_id: new ObjectId(id)}
+  if (!ObjectId.isValid(id)) {
+    return res.status(400).send({ message: "Invalid user id" });
+  }
+
+  if (typeof req.body?.name !== "string" || !req.body.name.trim()) {
+    return res.status(400).send({ message: "A valid name is required" });
+  }
+
+  const query = { _id: new ObjectId(id) };
   const updatedDoc = {
     $set: {
-      name: req.body.name
+      name: req.body.name.trim(),
+    },
+  };
+  const result = await users.updateOne(query, updatedDoc);
+  res.send(result);
+});
+
+app.patch("/users/:id/role",verifyToken, verifyAdmin, async (req, res) => {
+  const id = req.params.id
+  const role = req.body?.role
+  const ALLOWED_ROLES = ["seeker", "recruiter", "admin"]
+
+  if (!ObjectId.isValid(id)) {
+    return res.status(400).send({ message: "Invalid user id" })
   }
-}
-const result = await users.updateOne(query, updatedDoc);
-res.send(result);
 
+  if (!ALLOWED_ROLES.includes(role)) {
+    return res.status(400).send({ message: "Invalid role" })
+  }
 
+  const query = { _id: new ObjectId(id) }
+
+  const updatedDoc = {
+    $set: {
+      role,
+    },
+  }
+
+  const result = await users.updateOne(query, updatedDoc)
+
+  res.send(result)
 })
 
 // Public profile info only — never expose passwords or sensitive fields
@@ -70,7 +241,7 @@ app.get("/users/:id", async (req, res) => {
 
     const result = await users.findOne(
       { _id: new ObjectId(id) },
-      { projection: { name: 1, email: 1 } }
+      { projection: { name: 1, email: 1 } },
     );
 
     // Always respond with JSON so clients can safely parse the body
@@ -95,8 +266,6 @@ app.get("/users/:id/premium", async (req, res) => {
   res.send(result ?? {});
 });
 
-
-
 // job related api
 
 app.get("/jobs", async (req, res) => {
@@ -115,8 +284,8 @@ app.get("/jobs", async (req, res) => {
   if (req.query.category) {
     query.category = req.query.category;
   }
-  if(req.query.recruiterId) {
-    query.recruiterId = req.query.recruiterId
+  if (req.query.recruiterId) {
+    query.recruiterId = req.query.recruiterId;
   }
 
   if (req.query.userId) {
@@ -155,13 +324,29 @@ app.get("/jobs/:id", async (req, res) => {
   res.send(result);
 });
 
-app.post("/jobs", async (req, res) => {
-  const job = req.body;
-  const result = await jobs.insertOne(job);
-  res.send(result);
+app.post("/jobs", verifyToken, verifyRecruiter, async (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== "object") {
+      return res.status(400).send({ message: "Invalid job data" });
+    }
+
+    // Never trust client-supplied ownership fields
+    const job = {
+      ...req.body,
+      recruiterId: req.user._id.toString(),
+      userId: req.user._id.toString(),
+      createdAt: new Date(),
+    };
+
+    const result = await jobs.insertOne(job);
+    res.send(result);
+  } catch (error) {
+    console.error("Create job error:", error);
+    res.status(500).send({ message: "Failed to create job" });
+  }
 });
 
-app.delete("/jobs/:id", async (req, res) => {
+app.delete("/jobs/:id",verifyToken, verifyRecruiter, async (req, res) => {
   try {
     const id = req.params.id;
 
@@ -173,6 +358,10 @@ app.delete("/jobs/:id", async (req, res) => {
 
     const result = await jobs.deleteOne({
       _id: new ObjectId(id),
+      $or: [
+        { recruiterId: req.user._id.toString() },
+        { userId: req.user._id.toString() },
+      ],
     });
 
     if (result.deletedCount === 0) {
@@ -194,36 +383,8 @@ app.delete("/jobs/:id", async (req, res) => {
   }
 });
 
-app.get("/jobs/:id", async (req, res) => {
-  try {
-    const id = req.params.id;
-
-    if (!ObjectId.isValid(id)) {
-      return res.status(400).send({
-        message: "Invalid job ID",
-      });
-    }
-
-    const job = await jobs.findOne({
-      _id: new ObjectId(id),
-    });
-
-    if (!job) {
-      return res.status(404).send({
-        message: "Job not found",
-      });
-    }
-
-    res.send(job);
-  } catch (error) {
-    res.status(500).send({
-      message: "Failed to get job details",
-    });
-  }
-});
-
 // Update job
-app.patch("/jobs/:id", async (req, res) => {
+app.patch("/jobs/:id",verifyToken, verifyRecruiter, async (req, res) => {
   try {
     const id = req.params.id;
     const jobData = req.body;
@@ -236,9 +397,13 @@ app.patch("/jobs/:id", async (req, res) => {
       });
     }
 
-    // Check job exists
+    // Check job exists and belongs to this recruiter
     const existingJob = await jobs.findOne({
       _id: new ObjectId(id),
+      $or: [
+        { recruiterId: req.user._id.toString() },
+        { userId: req.user._id.toString() },
+      ],
     });
 
     if (!existingJob) {
@@ -300,16 +465,64 @@ app.patch("/jobs/:id", async (req, res) => {
 
 // Applications related APIs
 
-app.get("/applications", async (req, res) => {
+app.get("/applications", verifyToken, async (req, res) => {
   try {
     const query = {};
+    const userId = String(req.user._id);
 
-    if (req.query.applicantId) {
+    // Seekers may only ever read their own applications
+    if (req.user.role === "seeker") {
+      if (
+        req.query.applicantId &&
+        String(req.query.applicantId) !== userId
+      ) {
+        return res.status(403).send({ message: "Forbidden" });
+      }
+
+      query.applicantId = userId;
+    } else if (req.query.applicantId) {
+      if (req.user.role !== "admin" && String(req.query.applicantId) !== userId) {
+        return res.status(403).send({ message: "Forbidden" });
+      }
+
       query.applicantId = req.query.applicantId;
     }
 
     if (req.query.jobId) {
+      if (!ObjectId.isValid(req.query.jobId)) {
+        return res.status(400).send({ message: "Invalid job id" });
+      }
+
+      const job = await jobs.findOne({ _id: new ObjectId(req.query.jobId) });
+
+      if (!job) {
+        return res.status(404).send({ message: "Job not found" });
+      }
+
+      const ownsJob =
+        String(job.recruiterId ?? job.userId ?? "") === userId ||
+        req.user.role === "admin";
+
+      // Reading your own applications for any job is always allowed
+      const onlyOwnApplications =
+        String(req.query.applicantId ?? "") === userId;
+
+      // Recruiters may only list other applicants for jobs they own
+      if (req.user.role === "recruiter" && !ownsJob && !onlyOwnApplications) {
+        return res.status(403).send({ message: "Forbidden" });
+      }
+
       query.jobId = req.query.jobId;
+    } else if (req.user.role === "recruiter") {
+      // Recruiters must not see applicants across the whole platform
+      const ownedJobs = await jobs
+        .find(
+          { $or: [{ recruiterId: userId }, { userId }] },
+          { projection: { _id: 1 } }
+        )
+        .toArray();
+
+      query.jobId = { $in: ownedJobs.map((job) => job._id.toString()) };
     }
 
     const result = await applications.find(query).toArray();
@@ -320,7 +533,7 @@ app.get("/applications", async (req, res) => {
   }
 });
 
-app.get("/applications/count", async (req, res) => {
+app.get("/applications/count",verifyToken, async (req, res) => {
   try {
     const { applicantId, jobId } = req.query;
     const filter = {};
@@ -336,9 +549,12 @@ app.get("/applications/count", async (req, res) => {
   }
 });
 
-app.post("/applications", async (req, res) => {
+app.post("/applications", verifyToken, verifySeeker, async (req, res) => {
   try {
-    const application = req.body;
+    const application = {
+  ...req.body,
+  applicantId: req.user._id.toString(),
+}
 
     if (application.applicantId && application.jobId) {
       const existing = await applications.findOne({
@@ -370,7 +586,7 @@ const ALLOWED_APPLICATION_STATUSES = [
   "Offered",
 ];
 
-app.patch("/applications/:id", async (req, res) => {
+app.patch("/applications/:id",verifyToken, verifyRecruiter, async (req, res) => {
   try {
     const { id } = req.params;
     const { status } = req.body ?? {};
@@ -383,9 +599,33 @@ app.patch("/applications/:id", async (req, res) => {
       return res.status(400).send({ message: "Invalid application status" });
     }
 
+    const application = await applications.findOne({
+      _id: new ObjectId(id),
+    });
+
+    if (!application) {
+      return res.status(404).send({ message: "Application not found" });
+    }
+
+    // Only the recruiter who owns the job (or an admin) may update it
+    if (ObjectId.isValid(application.jobId)) {
+      const job = await jobs.findOne({
+        _id: new ObjectId(application.jobId),
+      });
+      const ownsJob =
+        job &&
+        (String(job.recruiterId ?? job.userId ?? "") ===
+          String(req.user._id) ||
+          req.user.role === "admin");
+
+      if (!ownsJob) {
+        return res.status(403).send({ message: "Forbidden" });
+      }
+    }
+
     const result = await applications.updateOne(
       { _id: new ObjectId(id) },
-      { $set: { status, updatedAt: new Date() } }
+      { $set: { status, updatedAt: new Date() } },
     );
 
     if (result.matchedCount === 0) {
@@ -403,7 +643,9 @@ app.patch("/applications/:id", async (req, res) => {
   }
 });
 
-app.get("/payments", async (req, res) => {
+
+// payments
+app.get("/payments",verifyToken, verifyAdmin, async (req, res) => {
   try {
     const result = await payments.find({}).sort({ payment_date: -1 }).toArray();
     res.send(result);
@@ -413,15 +655,17 @@ app.get("/payments", async (req, res) => {
   }
 });
 
-app.get("/admin/stats", async (req, res) => {
+app.get("/admin/stats",verifyToken,
+  verifyAdmin, async (req, res) => {
   try {
-    const [allUsers, allJobs, allApplications, allPayments] =
-      await Promise.all([
+    const [allUsers, allJobs, allApplications, allPayments] = await Promise.all(
+      [
         users.find({}).toArray(),
         jobs.find({}).toArray(),
         applications.find({}).toArray(),
         payments.find({}).toArray(),
-      ]);
+      ],
+    );
 
     const byRole = (role) =>
       allUsers.filter((user) => String(user.role ?? "") === role).length;
@@ -435,13 +679,16 @@ app.get("/admin/stats", async (req, res) => {
       recruiters: byRole("recruiter"),
       admins: byRole("admin"),
       totalJobs: allJobs.length,
-      activeJobs: allJobs.filter((job) =>
-        !["expired", "closed"].includes(String(job.status ?? "").toLowerCase())
+      activeJobs: allJobs.filter(
+        (job) =>
+          !["expired", "closed"].includes(
+            String(job.status ?? "").toLowerCase(),
+          ),
       ).length,
       totalApplications: allApplications.length,
       totalPayments: allPayments.length,
       successfulPayments: allPayments.filter(
-        (payment) => payment.payment_status === "paid"
+        (payment) => payment.payment_status === "paid",
       ).length,
       recentUsers: [...allUsers]
         .sort(newestFirst)
@@ -472,7 +719,7 @@ app.get("/admin/stats", async (req, res) => {
 
 // Payments related APIs
 
-app.post("/payments/checkout-verify", async (req, res) => {
+app.post("/payments/checkout-verify",verifyToken, async (req, res) => {
   try {
     const { sessionId } = req.body;
 
@@ -564,7 +811,6 @@ app.post("/payments/checkout-verify", async (req, res) => {
     });
   }
 });
-
 
 app.listen(port, () => {
   console.log(`Example app listening on port ${port}`);
