@@ -62,6 +62,7 @@ const jobs = database.collection("jobs");
 const applications = database.collection("applications");
 const payments = database.collection("payments");
 const sessions = database.collection("session");
+const companyProfiles = database.collection("companyProfiles");
 
 const FREE_JOB_POST_LIMIT = 10;
 
@@ -888,6 +889,72 @@ app.post("/payments/checkout-verify",verifyToken, async (req, res) => {
     });
   }
 });
+
+// company profile related APIs
+
+app.get("/companies/:recruiterId", verifyToken, async (req, res) => {
+  try {
+    const recruiterId = req.params.recruiterId
+
+    if (!ObjectId.isValid(recruiterId)) {
+      return res.status(400).send({ message: "Invalid recruiter id" })
+    }
+
+    const result = await companyProfiles.findOne({
+      recruiterId: new ObjectId(recruiterId),
+    })
+
+    res.send(result ?? {})
+  } catch (error) {
+    console.error("Get company profile error:", error)
+    res.status(500).send({ message: "Failed to fetch company profile" })
+  }
+})
+
+app.post("/companies", verifyToken, verifyRecruiter, async (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== "object") {
+      return res.status(400).send({ message: "Invalid company data" })
+    }
+
+    const recruiterId = req.user._id.toString()
+    req.body.recruiterId = recruiterId
+
+    // Upsert: if profile exists, update it; otherwise create new
+    const result = await companyProfiles.updateOne(
+      { recruiterId: new ObjectId(recruiterId) },
+      {
+        $set: {
+          name: req.body.name,
+          industry: req.body.industry,
+          size: req.body.size,
+          type: req.body.type,
+          foundedYear: req.body.foundedYear,
+          website: req.body.website,
+          about: req.body.about,
+          email: req.body.email,
+          phone: req.body.phone,
+          country: req.body.country,
+          city: req.body.city,
+          address: req.body.address,
+          socials: req.body.socials,
+          benefits: req.body.benefits,
+          updatedAt: new Date(),
+        },
+      },
+      { upsert: true }
+    )
+
+    res.send({
+      success: true,
+      modifiedCount: result.modifiedCount,
+      acknowledged: result.acknowledged,
+    })
+  } catch (error) {
+    console.error("Upsert company profile error:", error)
+    res.status(500).send({ message: "Failed to save company profile" })
+  }
+})
 
 // Vercel imports the exported app as a serverless handler; only bind a port
 // for long-running local/self-hosted servers.
