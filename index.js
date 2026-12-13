@@ -5,7 +5,9 @@ import "dotenv/config";
 import { ObjectId } from "mongodb";
 import Stripe from "stripe";
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+const stripe = process.env.STRIPE_SECRET_KEY
+  ? new Stripe(process.env.STRIPE_SECRET_KEY)
+  : null;
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -13,7 +15,18 @@ const port = process.env.PORT || 5000;
 app.use(cors());
 app.use(express.json());
 
-const client = new MongoClient(process.env.MONGO_DB_URI);
+const mongoUri = process.env.MONGO_DB_URI;
+
+if (!mongoUri) {
+  throw new Error("MONGO_DB_URI is not set");
+}
+
+// Create the client without eagerly connecting. If the first connection
+// attempt fails (Atlas hiccup, network blip), the driver retries on the next
+// request instead of crashing the whole serverless function at module load.
+const client = new MongoClient(mongoUri, {
+  serverSelectionTimeoutMS: 10_000,
+});
 
 const myLogger = (req, res, next) => {
   console.log("now hitting api", req.url, req.query);
@@ -27,11 +40,11 @@ export async function connectToMongoDB() {
     return client;
   } catch (err) {
     console.dir(err);
+    return client;
   }
 }
 
-const connectedClient = await connectToMongoDB();
-const database = connectedClient.db("hireloopdb");
+const database = client.db("hireloopdb");
 const users = database.collection("user");
 const jobs = database.collection("jobs");
 const applications = database.collection("applications");
@@ -66,7 +79,10 @@ const verifyToken = async (req, res, next) => {
     }
 
     // 3. Find session
-    const session = await sessions.findOne({ token });
+    const session = await sessions.findOne({
+      token,
+      expiresAt: { $gt: new Date() },
+    });
 
     if (!session) {
       return res.status(401).send({
@@ -190,6 +206,11 @@ app.patch("/users/:id",verifyToken, async (req, res) => {
 
   if (!ObjectId.isValid(id)) {
     return res.status(400).send({ message: "Invalid user id" });
+  }
+
+  // Users may rename themselves; only admins may rename someone else.
+  if (String(req.user._id) !== id && req.user.role !== "admin") {
+    return res.status(403).send({ message: "Forbidden" });
   }
 
   if (typeof req.body?.name !== "string" || !req.body.name.trim()) {
@@ -552,10 +573,31 @@ app.get("/applications", verifyToken, async (req, res) => {
 app.get("/applications/count",verifyToken, async (req, res) => {
   try {
     const { applicantId, jobId } = req.query;
+    const userId = String(req.user._id);
     const filter = {};
 
-    if (applicantId) filter.applicantId = applicantId;
-    if (jobId) filter.jobId = jobId;
+    if (req.user.role === "admin") {
+      if (applicantId) filter.applicantId = String(applicantId);
+      if (jobId) filter.jobId = String(jobId);
+    } else if (req.user.role === "recruiter" && jobId) {
+      // Recruiters may only count applicants for jobs they own.
+      if (!ObjectId.isValid(jobId)) {
+        return res.status(400).send({ message: "Invalid job id" });
+      }
+
+      const job = await jobs.findOne({ _id: new ObjectId(jobId) });
+      const ownsJob =
+        job && String(job.recruiterId ?? job.userId ?? "") === userId;
+
+      if (!ownsJob) {
+        return res.status(403).send({ message: "Forbidden" });
+      }
+
+      filter.jobId = String(jobId);
+    } else {
+      // Everyone else can only count their own applications.
+      filter.applicantId = userId;
+    }
 
     const count = await applications.countDocuments(filter);
     res.send({ count });
@@ -737,6 +779,13 @@ app.get("/admin/stats",verifyToken,
 
 app.post("/payments/checkout-verify",verifyToken, async (req, res) => {
   try {
+    if (!stripe) {
+      return res.status(500).send({
+        success: false,
+        message: "Stripe is not configured",
+      });
+    }
+
     const { sessionId } = req.body;
 
     // 1. Check session ID
@@ -828,8 +877,12 @@ app.post("/payments/checkout-verify",verifyToken, async (req, res) => {
   }
 });
 
-app.listen(port, () => {
-  console.log(`Example app listening on port ${port}`);
-});
+// Vercel imports the exported app as a serverless handler; only bind a port
+// for long-running local/self-hosted servers.
+if (!process.env.VERCEL) {
+  app.listen(port, () => {
+    console.log(`Example app listening on port ${port}`);
+  });
+}
 
 export default app;
