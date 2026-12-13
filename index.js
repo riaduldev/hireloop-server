@@ -38,6 +38,8 @@ const applications = database.collection("applications");
 const payments = database.collection("payments");
 const sessions = database.collection("session");
 
+const FREE_JOB_POST_LIMIT = 10;
+
 app.get("/", (req, res) => {
   res.send("Hello World!");
 });
@@ -330,11 +332,25 @@ app.post("/jobs", verifyToken, verifyRecruiter, async (req, res) => {
       return res.status(400).send({ message: "Invalid job data" });
     }
 
+    const recruiterId = req.user._id.toString();
+    if (!req.user.premium) {
+      const currentJobCount = await jobs.countDocuments({
+        $or: [{ recruiterId }, { userId: recruiterId }],
+      });
+
+      if (currentJobCount >= FREE_JOB_POST_LIMIT) {
+        return res.status(402).send({
+          message:
+            "You have reached the free job post limit. Upgrade to premium to post more jobs.",
+        });
+      }
+    }
+
     // Never trust client-supplied ownership fields
     const job = {
       ...req.body,
-      recruiterId: req.user._id.toString(),
-      userId: req.user._id.toString(),
+      recruiterId,
+      userId: recruiterId,
       createdAt: new Date(),
     };
 
@@ -815,3 +831,5 @@ app.post("/payments/checkout-verify",verifyToken, async (req, res) => {
 app.listen(port, () => {
   console.log(`Example app listening on port ${port}`);
 });
+
+export default app;
