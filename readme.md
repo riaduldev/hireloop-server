@@ -1,141 +1,209 @@
-# hireloop-sarver
 
-## Overview
-hireloop-sarver is a server-side application built with Node.js, Express, and MongoDB that powers the HireLoop job platform. It handles user authentication, job posting, applications, payments, and company profile management.
 
-## Features
+<p align="center">
+  <strong>Backend API for HireLoop</strong>
+  <br />
+  RESTful services for job listings, applications, users, and role-based access.
+</p>
 
-- **User Management**: Role-based access control (seeker, recruiter, admin)
-- **Job Posting**: Recruiters can post jobs with free tier limits (10 free jobs)
-- **Applications**: Job seekers can apply to jobs, recruiters can update application status
-- **Payments**: Stripe integration for premium upgrades and job post payments
-- **Company Profiles**: Recruiters can create and manage company profiles
-- **Admin Dashboard**: Statistics and user/job/application management
+<p align="center">
+  <img src="https://img.shields.io/badge/Node.js-Runtime-339933?logo=node.js&logoColor=white" alt="Node.js" />
+  <img src="https://img.shields.io/badge/Express.js-Framework-000000?logo=express" alt="Express.js" />
+  <img src="https://img.shields.io/badge/MongoDB-Database-47A248?logo=mongodb&logoColor=white" alt="MongoDB" />
+  <img src="https://img.shields.io/badge/REST-API-blue" alt="REST API" />
+</p>
 
-## Tech Stack
+---
 
-- **Runtime**: Node.js with ES modules (`"type": "module"`)
-- **Framework**: Express.js
-- **Database**: MongoDB (Atlas)
-- **Authentication**: JWT Bearer tokens with sessions
-- **Payments**: Stripe
-- **Environment**: dotenv for configuration
+## 📌 Overview
 
-## Getting Started
+This repository contains the backend API for **HireLoop**, a full-stack job portal and recruitment platform.
+
+The server provides REST API endpoints used by the HireLoop frontend. It handles database operations, job and application data, and protected operations based on user authentication and roles.
+
+## ✨ Core Responsibilities
+
+- Provide REST APIs for users, jobs, and applications.
+- Connect to MongoDB and manage application data.
+- Create and retrieve job listings.
+- Handle job application records and status updates.
+- Verify authenticated requests.
+- Restrict protected operations using role-based authorization.
+
+## 🧰 Tech Stack
+
+- **Node.js** — JavaScript runtime
+- **Express.js** — Backend framework
+- **MongoDB** — NoSQL database
+- **MongoDB Node.js Driver** — Database connection and operations
+- **Better Auth** — Authentication provider used by the HireLoop application
+- **REST API** — Client-server communication
+
+## 📂 Project Structure
+
+```text
+hireloop-server/
+├── index.js
+├── package.json
+├── package-lock.json
+└── .env
+```
+
+> This is a simplified overview. The actual files and folders may vary as the backend grows.
+
+## ⚙️ Getting Started
 
 ### Prerequisites
 
-- Node.js (>= 18.x recommended)
-- MongoDB Atlas account (or local MongoDB)
-- Stripe account (for payment processing)
+Make sure you have installed:
 
-### Installation
+- Node.js (LTS recommended)
+- npm
+- A MongoDB database (MongoDB Atlas or local MongoDB)
+- Git
 
-1. Clone the repository
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-3. Set up environment variables:
-   Create a `.env` file in the root directory with the following variables:
-   ```env
-   MONGO_DB_URI=<your-mongodb-connection-string>
-   NEXT_PUBLIC_API_BASE_URL=<your-api-base-url>
-   STRIPE_SECRET_KEY=<your-stripe-secret-key>
-   ```
-4. Run the server:
-   ```bash
-   npm start
-   ```
-   Or for development:
-   ```bash
-   node index.js
-   ```
+### 1. Clone the repository
 
-### Available Scripts
+```bash
+git clone YOUR_SERVER_REPOSITORY_URL
+cd YOUR_SERVER_REPOSITORY_NAME
+```
 
-- `npm test` - Run tests (currently prints error message)
-- `npm start` - Start the server
+### 2. Install dependencies
 
-## API Endpoints
+```bash
+npm install
+```
+
+### 3. Configure environment variables
+
+Create a `.env` file in the project root:
+
+```env
+PORT=5000
+MONGO_DB_URI=your_mongodb_connection_string
+DB_NAME=hireloopdb
+```
+
+Replace the MongoDB value with your own connection string. Never commit real credentials or `.env` files to GitHub.
+
+### 4. Start the server
+
+Run the development command configured in your `package.json`. For example:
+
+```bash
+npm run dev
+```
+
+If your project does not have a `dev` script, use the script that is actually defined in `package.json`.
+
+When running locally with the default configuration, the API is expected at:
+
+```text
+http://localhost:5000
+```
+
+## 🌐 API Overview
+
+The backend exposes REST API routes for the main HireLoop resources.
 
 ### Users
-- `GET /users` - Get all users (admin only)
-- `PATCH /users/:id` - Update user name
-- `PATCH /users/:id/role` - Update user role (admin only)
-- `GET /users/:id` - Get user profile (public)
-- `GET /users/:id/premium` - Check if user is premium
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/users` | Retrieve user records |
 
 ### Jobs
-- `GET /jobs` - List jobs with optional filters
-- `GET /jobs/:id` - Get single job
-- `POST /jobs` - Create new job (recruiter only)
-- `DELETE /jobs/:id` - Delete job (recruiter only)
-- `PATCH /jobs/:id` - Update job (recruiter only)
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/jobs` | Retrieve job listings |
+| POST | `/jobs` | Create a job listing |
+| GET | `/jobs/:id` | Retrieve a job by its ID |
 
 ### Applications
-- `GET /applications` - List applications (role-based access)
-- `GET /applications/count` - Count applications
-- `POST /applications` - Submit new application (seeker only)
-- `PATCH /applications/:id` - Update application status (recruiter/admin)
 
-### Payments
-- `GET /payments` - List all payments (admin only)
-- `GET /admin/stats` - Get admin statistics
-- `POST /payments/checkout-verify` - Verify Stripe checkout session
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/applications` | Retrieve application records |
+| POST | `/applications` | Submit a job application |
+| PATCH | `/applications/:id` | Update an application |
 
-### Company Profiles
-- `GET /companies/:recruiterId` - Get company profile
-- `POST /companies` - Create/update company profile (recruiter only)
+> This is a high-level endpoint overview. Check the route definitions in `index.js` for the latest query parameters, request body fields, validation rules, and access requirements.
 
-## Environment Variables
+## 🔐 Authentication & Authorization
 
-| Variable | Description | Required |
-|----------|-------------|----------|
-| `MONGO_DB_URI` | MongoDB connection string | Yes |
-| `NEXT_PUBLIC_API_BASE_URL` | Base URL for API | Yes |
-| `STRIPE_SECRET_KEY` | Stripe secret key | Yes (for payment features) |
+HireLoop uses Better Auth on the application side. The backend verifies authenticated requests and applies authorization checks to protected operations.
 
-## Project Structure
+The application uses these roles:
 
+| Role | Access |
+| --- | --- |
+| `seeker` | Job-seeking and application-related actions |
+| `recruiter` | Job and candidate-application management |
+| `admin` | Administrative user-management actions |
+
+Role-checking middleware is used to restrict access to operations intended for specific roles.
+
+**Security notes:**
+- Do not trust a user ID or role sent only in the request body.
+- Verify the request token on protected routes.
+- Check resource ownership before allowing updates or deletion.
+- Keep database credentials and authentication secrets in environment variables.
+- Do not expose private credentials in API responses or logs.
+
+## 🗄️ Database
+
+The backend connects to the `hireloopdb` MongoDB database.
+
+Main collections used by the application:
+
+| Collection | Description |
+| --- | --- |
+| `user` | User and authentication-related records |
+| `jobs` | Job listings and recruiter ownership |
+| `applications` | Job applications and their current statuses |
+
+## 🔗 Frontend Connection
+
+The HireLoop frontend communicates with this backend through HTTP requests.
+
+Set the frontend API base URL in the client's `.env.local` file:
+
+```env
+NEXT_PUBLIC_API_BASE_URL=http://localhost:5000
 ```
-├── index.js          # Main application file (all routes and middleware)
-├── package.json      # Project dependencies and scripts
-├── .env              # Environment variables (not committed)
-├── .gitignore        # Git ignore rules
-├── .vercel/          # Vercel deployment configuration
-└── readme.md         # This file
-```
 
-## Authentication
+For production, replace the local URL with the deployed backend URL.
 
-The API uses Bearer token authentication via the `Authorization: Bearer <token>` header. Three roles are supported:
+## 🚀 Deployment
 
-- **seeker**: Job seekers can apply to jobs and view their own data
-- **recruiter**: Can post jobs, manage applications, and create company profiles
-- **admin**: Full access to all features and administration
+The backend is intended to be deployable independently from the frontend. The project deployment setup uses:
 
-Middleware functions:
-- `verifyToken` - Validates the authentication token
-- `verifySeeker` - Ensures user has 'seeker' role
-- `verifyRecruiter` - Ensures user has 'recruiter' role
-- `verifyAdmin` - Ensures user has 'admin' role
+- **Backend:** Vercel
+- **Database:** MongoDB Atlas
+- **Frontend:** Vercel (separate repository)
 
-## Database Collections
+Configure the required environment variables in the hosting provider before deploying.
 
-The following MongoDB collections are used:
+## 👨‍💻 Author
 
-- `user` - User accounts with name, email, role, premium status
-- `jobs` - Job postings with recruiter ownership
-- `applications` - Job applications with status tracking
-- `payments` - Payment records linked to users
-- `session` - JWT session tokens with expiry
-- `companyProfiles` - Recruiter company information
+**Riadul Islam**  
+Aspiring Full-Stack Web Developer
 
-## Deployment
+- GitHub: [@riaduldev](https://github.com/riaduldev)
+- LinkedIn: [Riadul Islam](https://linkedin.com/in/riaduldev365)
+- Portfolio: [riaduldev.vercel.app](https://riaduldev.vercel.app)
 
-This project is configured for Vercel serverless deployment. The Express app is exported as `default` for Vercel to import as a serverless function.
+## 📄 License
 
-## License
+No license has been specified yet.
 
-ISC
+---
+
+<p align="center">
+  Built with ❤️ by Riadul Islam
+  <br />
+  <strong>HireLoop API</strong>
+</p>
+
