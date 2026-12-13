@@ -25,26 +25,38 @@ if (!mongoUri) {
 // attempt fails (Atlas hiccup, network blip), the driver retries on the next
 // request instead of crashing the whole serverless function at module load.
 const client = new MongoClient(mongoUri, {
-  serverSelectionTimeoutMS: 10_000,
+  maxPoolSize: 5,
+  maxIdleTimeMS: 60_000,
 });
 
-const myLogger = (req, res, next) => {
-  console.log("now hitting api", req.url, req.query);
-  next();
-};
+const database = client.db("hireloopdb");
 
-export async function connectToMongoDB() {
-  try {
-    await client.connect();
-    console.log("You successfully connected to MongoDB!");
-    return client;
-  } catch (err) {
-    console.dir(err);
-    return client;
+let connectionPromise;
+
+async function ensureMongoConnection() {
+  if (client.topology?.isConnected()) return;
+
+  if (!connectionPromise) {
+    connectionPromise = client.connect().finally(() => {
+      connectionPromise = undefined;
+    });
   }
+
+  await connectionPromise;
 }
 
-const database = client.db("hireloopdb");
+// Warm Vercel instances keep this module alive. The driver never reopens a
+// topology after a failed first connect, so check it before every request.
+app.use(async (req, res, next) => {
+  try {
+    await ensureMongoConnection();
+    next();
+  } catch (error) {
+    console.error("MongoDB connection error:", error);
+    res.status(503).send({ message: "Database unavailable. Please try again." });
+  }
+});
+
 const users = database.collection("user");
 const jobs = database.collection("jobs");
 const applications = database.collection("applications");
